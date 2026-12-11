@@ -7,6 +7,14 @@ EXEC_NAME="KEHP"
 BUNDLE_ID="local.kehp.app"
 OUT_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${OUT_DIR}/${APP_NAME}.app"
+ARCHS="${ARCHS:-arm64 x86_64}"
+
+if [[ -z "${VERSION:-}" ]]; then
+    GIT_TAG="$(git -C "${ROOT_DIR}" describe --tags --match "v[0-9]*" --abbrev=0 2>/dev/null || true)"
+    VERSION="${GIT_TAG:-1.0.0}"
+fi
+VERSION="${VERSION#v}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
 # Select matching Xcode toolchain & SDK if Xcode.app is installed
 if [[ -d "/Applications/Xcode.app/Contents/Developer" ]]; then
@@ -18,38 +26,55 @@ else
     SWIFT_BIN="$(command -v swift)"
 fi
 
-SWIFT_MOD_CACHE="${TMPDIR:-/tmp}/kehp-swift-modcache"
-CLANG_MOD_CACHE="${TMPDIR:-/tmp}/kehp-clang-modcache"
 SWIFTPM_CACHE="${TMPDIR:-/tmp}/kehp-swiftpm-cache"
-mkdir -p "${SWIFT_MOD_CACHE}" "${CLANG_MOD_CACHE}" "${SWIFTPM_CACHE}"
-export CLANG_MODULE_CACHE_PATH="${CLANG_MOD_CACHE}"
-export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFT_MOD_CACHE}"
+mkdir -p "${SWIFTPM_CACHE}"
 
-echo "==> Building ${EXEC_NAME} (release)..."
-"${SWIFT_BIN}" build \
-    --disable-sandbox \
-    --cache-path "${SWIFTPM_CACHE}" \
-    --package-path "${ROOT_DIR}" \
-    -c release \
-    --sdk "${SDK_PATH}" \
-    -Xswiftc -module-cache-path -Xswiftc "${SWIFT_MOD_CACHE}" \
-    -Xcc "-fmodules-cache-path=${CLANG_MOD_CACHE}"
+BUILT_BINS=()
+for ARCH in ${ARCHS}; do
+    SWIFT_MOD_CACHE="${TMPDIR:-/tmp}/kehp-swift-modcache-${ARCH}"
+    CLANG_MOD_CACHE="${TMPDIR:-/tmp}/kehp-clang-modcache-${ARCH}"
+    mkdir -p "${SWIFT_MOD_CACHE}" "${CLANG_MOD_CACHE}"
+    export CLANG_MODULE_CACHE_PATH="${CLANG_MOD_CACHE}"
+    export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFT_MOD_CACHE}"
 
-BIN_PATH="$("${SWIFT_BIN}" build \
-    --disable-sandbox \
-    --cache-path "${SWIFTPM_CACHE}" \
-    --package-path "${ROOT_DIR}" \
-    -c release \
-    --sdk "${SDK_PATH}" \
-    --show-bin-path)/${EXEC_NAME}"
+    SCRATCH_PATH="${ROOT_DIR}/.build/${ARCH}"
 
-echo "==> Packaging ${APP_BUNDLE}..."
+    echo "==> Building ${EXEC_NAME} (release, ${ARCH})..."
+    "${SWIFT_BIN}" build \
+        --disable-sandbox \
+        --cache-path "${SWIFTPM_CACHE}" \
+        --package-path "${ROOT_DIR}" \
+        --scratch-path "${SCRATCH_PATH}" \
+        -c release \
+        --arch "${ARCH}" \
+        --sdk "${SDK_PATH}" \
+        -Xswiftc -module-cache-path -Xswiftc "${SWIFT_MOD_CACHE}" \
+        -Xcc "-fmodules-cache-path=${CLANG_MOD_CACHE}"
+
+    ARCH_BIN="$("${SWIFT_BIN}" build \
+        --disable-sandbox \
+        --cache-path "${SWIFTPM_CACHE}" \
+        --package-path "${ROOT_DIR}" \
+        --scratch-path "${SCRATCH_PATH}" \
+        -c release \
+        --arch "${ARCH}" \
+        --sdk "${SDK_PATH}" \
+        --show-bin-path)/${EXEC_NAME}"
+    BUILT_BINS+=("${ARCH_BIN}")
+done
+
+echo "==> Packaging ${APP_BUNDLE} (version ${VERSION}, build ${BUILD_NUMBER})..."
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "${APP_BUNDLE}/Contents/Resources"
 
-cp "${BIN_PATH}" "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}"
+if [[ "${#BUILT_BINS[@]}" -gt 1 ]]; then
+    lipo -create "${BUILT_BINS[@]}" -output "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}"
+else
+    cp "${BUILT_BINS[0]}" "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}"
+fi
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}"
+echo "==> Binary architectures: $(lipo -archs "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}")"
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -71,9 +96,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

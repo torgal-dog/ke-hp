@@ -29,8 +29,11 @@ Requirements: macOS 14+ with Xcode / Swift toolchain and an active Apple Music s
 **NO** paid Apple Developer account required.
 
 ```bash
-# Build release bundle -> dist/KE-HP.app (ad-hoc signed locally)
+# Build Universal (arm64 + x86_64) release bundle -> dist/KE-HP.app (ad-hoc signed locally)
 make app
+
+# Package release disk image -> dist/KE-HP-<version>-universal.dmg
+make dmg
 
 # Launch the menu bar app
 make run

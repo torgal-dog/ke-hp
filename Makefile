@@ -1,9 +1,12 @@
-.PHONY: build app run test clean
+.PHONY: build app dmg run test clean
 
 build:
 	./scripts/build-app.sh
 
 app: build
+
+dmg: build
+	./scripts/build-dmg.sh
 
 run: app
 	open "dist/KE-HP.app"
