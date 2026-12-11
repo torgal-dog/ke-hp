@@ -86,7 +86,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "==> Ad-hoc signing ${APP_BUNDLE} (Sign to Run Locally, \$0)..."
+echo "==> Ad-hoc signing ${APP_BUNDLE}..."
 codesign --force --deep --sign - "${APP_BUNDLE}"
 
 echo "==> Ready: ${APP_BUNDLE}"

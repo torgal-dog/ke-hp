@@ -5,8 +5,9 @@ import SwiftUI
 struct MenuBarContentView: View {
     @ObservedObject var radio: RadioController
     @State private var selectedTab: Tab = .upNext
-    @State private var isHoveringComment: Bool = false
-    @State private var isCommentPinned: Bool = false
+    @State private var isCommentExpanded: Bool = false
+    @State private var collapsedCommentHeight: CGFloat = 0
+    @State private var fullCommentHeight: CGFloat = 0
 
     private enum Tab: String, CaseIterable, Identifiable {
         case upNext = "Up Next"
@@ -17,22 +18,38 @@ struct MenuBarContentView: View {
 
     private static let kexpDonateURL = URL(string: "https://www.kexp.org/donate/")!
     private static let kexpHomeURL = URL(string: "https://www.kexp.org/")!
+    private static let popoverWidth: CGFloat = 392
+    private static let minPopoverHeight: CGFloat = 360
+    private static let idealPopoverHeight: CGFloat = 600
 
     private let accentAmber = Color(red: 0.98, green: 0.62, blue: 0.14)
 
     var body: some View {
         VStack(spacing: 0) {
             headerSection
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
-            nowPlayingCard
-            liveBroadcastStrip
-            Divider()
-            tabPicker
-            tabContent
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    nowPlayingCard
+                    liveBroadcastStrip
+                    Divider()
+                    tabPicker
+                    tabContent
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             footerBar
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 392)
+        .frame(width: Self.popoverWidth)
+        .frame(
+            minHeight: Self.minPopoverHeight,
+            idealHeight: Self.idealPopoverHeight,
+            maxHeight: Self.idealPopoverHeight
+        )
         .background(.regularMaterial)
     }
 
@@ -133,39 +150,89 @@ struct MenuBarContentView: View {
                     }
                 }
 
-                // DJ Commentary (expands on hover, click to pin)
+                // DJ Commentary (expand/collapse button when truncated)
                 if let comment = current.kexpPlay.comment {
-                    let expanded = isHoveringComment || isCommentPinned
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("DJ NOTE")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.primary)
+                    let canExpand = isCommentExpanded || (fullCommentHeight > collapsedCommentHeight + 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .center) {
+                            Text("DJ NOTE")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.primary)
+
+                            Spacer()
+
+                            if canExpand {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        isCommentExpanded.toggle()
+                                    }
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Text(isCommentExpanded ? "Collapse" : "Expand")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                        Image(systemName: isCommentExpanded ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 8.5, weight: .bold))
+                                    }
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color.primary.opacity(0.08))
+                                    )
+                                    .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .help(isCommentExpanded ? "Collapse DJ note" : "Expand DJ note")
+                            }
+                        }
+
                         Text(comment)
                             .font(.system(size: 11))
                             .foregroundStyle(.primary.opacity(0.85))
-                            .lineLimit(expanded ? nil : 2)
-                            .fixedSize(horizontal: false, vertical: expanded)
+                            .lineLimit(isCommentExpanded ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                ZStack {
+                                    Text(comment)
+                                        .font(.system(size: 11))
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(
+                                            GeometryReader { geo in
+                                                Color.clear
+                                                    .onAppear { collapsedCommentHeight = geo.size.height }
+                                                    .onChange(of: geo.size.height) { _, h in collapsedCommentHeight = h }
+                                            }
+                                        )
+
+                                    Text(comment)
+                                        .font(.system(size: 11))
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(
+                                            GeometryReader { geo in
+                                                Color.clear
+                                                    .onAppear { fullCommentHeight = geo.size.height }
+                                                    .onChange(of: geo.size.height) { _, h in fullCommentHeight = h }
+                                            }
+                                        )
+                                }
+                                .hidden()
+                                .accessibilityHidden(true)
+                            )
                     }
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.primary.opacity(expanded ? 0.09 : 0.06))
+                            .fill(Color.primary.opacity(isCommentExpanded ? 0.09 : 0.06))
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .onHover { hovering in
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            isHoveringComment = hovering
-                        }
-                    }
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            isCommentPinned.toggle()
-                        }
-                    }
                     .onChange(of: current.id) { _, _ in
-                        isHoveringComment = false
-                        isCommentPinned = false
+                        isCommentExpanded = false
                     }
                 }
 
@@ -335,6 +402,7 @@ struct MenuBarContentView: View {
             Text("History (\(radio.history.count))").tag(Tab.history)
             Text("Settings").tag(Tab.settings)
         }
+        .labelsHidden()
         .pickerStyle(.segmented)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -353,148 +421,141 @@ struct MenuBarContentView: View {
     }
 
     private var upNextListView: some View {
-        ScrollView {
-            LazyVStack(spacing: 2) {
-                if radio.combinedUpNext.isEmpty {
-                    VStack(spacing: 6) {
-                        Text(radio.isRadioActive ? "Building continuous playlist..." : "Press Tune In to populate the queue")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 36)
-                } else {
-                    ForEach(radio.combinedUpNext) { item in
-                        queueRow(item: item, allowActions: true)
-                    }
+        LazyVStack(spacing: 2) {
+            if radio.combinedUpNext.isEmpty {
+                VStack(spacing: 6) {
+                    Text(radio.isRadioActive ? "Building continuous playlist..." : "Press Tune In to populate the queue")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+            } else {
+                ForEach(radio.combinedUpNext) { item in
+                    queueRow(item: item, allowActions: true)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
         }
-        .frame(height: 225)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
     }
 
     private var historyListView: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if radio.history.isEmpty && radio.unmatchedPlays.isEmpty {
-                    Text("Tracks played in this session will appear here.")
-                        .font(.system(size: 12))
+        LazyVStack(alignment: .leading, spacing: 2) {
+            if radio.history.isEmpty && radio.unmatchedPlays.isEmpty {
+                Text("Tracks played in this session will appear here.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
+            } else {
+                ForEach(radio.history) { item in
+                    queueRow(item: item, allowActions: false)
+                }
+
+                if !radio.unmatchedPlays.isEmpty {
+                    Text("NOT ON APPLE MUSIC (SKIPPED)")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 36)
-                } else {
-                    ForEach(radio.history) { item in
-                        queueRow(item: item, allowActions: false)
-                    }
+                        .padding(.horizontal, 6)
+                        .padding(.top, 10)
 
-                    if !radio.unmatchedPlays.isEmpty {
-                        Text("NOT ON APPLE MUSIC (SKIPPED)")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.top, 10)
-
-                        ForEach(radio.unmatchedPlays) { play in
-                            HStack(spacing: 8) {
-                                Image(systemName: "slash.circle")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                Text("\(play.artist ?? "Unknown") — \(play.song ?? "Unknown")")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
+                    ForEach(radio.unmatchedPlays) { play in
+                        HStack(spacing: 8) {
+                            Image(systemName: "slash.circle")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Text("\(play.artist ?? "Unknown") — \(play.song ?? "Unknown")")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer()
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
         }
-        .frame(height: 225)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
     }
 
     private var settingsView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Automatically save played songs to playlist", isOn: $radio.syncToMusicPlaylist)
-                        .font(.system(size: 12, weight: .medium))
-
-                    HStack {
-                        Text("Playlist name:")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        TextField("KE-HP", text: $radio.playlistName)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11))
-                    }
-                }
-
-                Divider()
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Automatically save played songs to playlist", isOn: $radio.syncToMusicPlaylist)
+                    .font(.system(size: 12, weight: .medium))
 
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Apple Music Storefront")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("2-letter country code (e.g. US, GB, DE, UA)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    TextField("US", text: $radio.countryCode)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 54)
-                        .multilineTextAlignment(.center)
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                }
-
-                Divider()
-
-                // Non-affiliation disclaimer & KEXP support callout
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 8) {
-                        Button {
-                            NSWorkspace.shared.open(Self.kexpDonateURL)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "heart.fill")
-                                    .font(.system(size: 10))
-                                Text("Support & Donate to KEXP")
-                                    .font(.system(size: 11, weight: .semibold))
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(accentAmber))
-                            .foregroundStyle(.black)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            NSWorkspace.shared.open(Self.kexpHomeURL)
-                        } label: {
-                            Text("kexp.org ↗")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Text("KE-HP is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by KEXP or Friends of KEXP. Music discovery comes from KEXP's human DJs — please support listener-powered radio.")
-                        .font(.system(size: 10))
+                    Text("Playlist name:")
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    TextField("KE-HP", text: $radio.playlistName)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Apple Music Storefront")
+                        .font(.system(size: 12, weight: .medium))
+                    Text("2-letter country code (e.g. US, GB, DE, UA)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                TextField("US", text: $radio.countryCode)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 54)
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            }
+
+            Divider()
+
+            // Non-affiliation disclaimer & KEXP support callout
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 8) {
+                    Button {
+                        NSWorkspace.shared.open(Self.kexpDonateURL)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: 10))
+                            Text("Support & Donate to KEXP")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(accentAmber))
+                        .foregroundStyle(.black)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        NSWorkspace.shared.open(Self.kexpHomeURL)
+                    } label: {
+                        Text("kexp.org ↗")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Text("KE-HP is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by KEXP or Friends of KEXP. Music discovery comes from KEXP's human DJs — please support listener-powered radio.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(height: 225)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
     }
 
     // MARK: - Footer
